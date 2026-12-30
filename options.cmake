@@ -1,0 +1,17 @@
+# Local project options
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    option(BUILD_TESTING "Build tests" ON)
+    option(BUILD_BENCH "Build benchmarks" ON)
+    option(BUILD_EXAMPLES "Build examples" ON)
+    option(BUILD_DOCS "Build docs" OFF)
+else()
+    # For avoid options migration when used as subdirectory
+    option(myocr_BUILD_TESTING "Build tests" OFF)
+    set(BUILD_TESTING "${myocr_BUILD_TESTING}")
+    option(myocr_BUILD_BENCH "Build benchmarks" OFF)
+    set(BUILD_BENCH "${myocr_BUILD_BENCH}")
+    option(myocr_BUILD_EXAMPLES "Build examples" OFF)
+    set(BUILD_EXAMPLES "${myocr_BUILD_EXAMPLES}")
+    option(myocr_BUILD_DOCS "Build docs" OFF)
+    set(BUILD_DOCS "${myocr_BUILD_DOCS}")
+endif()
