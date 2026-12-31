@@ -3,439 +3,168 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScrollBar>
+#include <QVBoxLayout>
 
 namespace
 {
 static const QSize WIDGET_MINIMUM_SIZE(300, 300);
-const QRect INIT_CROPPING_RECT = QRect();
+const QSize INIT_SELECT_RECT = QSize();
 const QSizeF INIT_PROPORTION = QSizeF(1.0, 1.0);
 }  // namespace
 
-QImageSelector::QImageSelector(QWidget* parent)
+QImageSelector::QImageSelector(QWidget* parent, const QColor& borderColor)
     : QWidget(parent)
+    , _scene(new QGraphicsScene(this))
+    , _view(new QGraphicsView(_scene, this))
+    , _pixmapItem(_scene->addPixmap(QPixmap()))
 {
-    setMinimumSize(WIDGET_MINIMUM_SIZE);
-    setMouseTracking(true);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(_view);
+
+    _view->setDragMode(QGraphicsView::ScrollHandDrag);
+    _view->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+    _view->setResizeAnchor(QGraphicsView::AnchorViewCenter);
+    _view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
+    _view->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    _view->viewport()->installEventFilter(this);
 }
 
 QImageSelector::~QImageSelector() {}
 
-void QImageSelector::setPixmap(const QPixmap& image)
+void QImageSelector::setPixmap(const QPixmap& pixmap, bool fitToView)
 {
-    _image = image;
-    update();
-}
-
-void QImageSelector::setBackgroundColor(const QColor& backgroundColor)
-{
-    _backgroundColor = backgroundColor;
-    update();
-}
-
-void QImageSelector::setSelectRectBorderColor(const QColor& borderColor)
-{
-    _selectRectBorderColor = borderColor;
-    update();
-}
-
-void QImageSelector::setProportion(const QSizeF& proportion)
-{
-    // Proportions are stored as side-increment coefficients.
-    // Thus, when the size of the selection area changes,
-    // the dimensions of its sides are adjusted by an amount
-    // that depends on these increment coefficients.
-
-    // Store the proportional relationship of the selection area using side-increment coefficients.
-    if (_proportion != proportion) {
-        _proportion = proportion;
-        // ... calculate the coefficients
-        float heightDelta = (float)_proportion.height() / _proportion.width();
-        float widthDelta = (float)_proportion.width() / _proportion.height();
-        // ... store the coefficients
-        _deltas.setHeight(heightDelta);
-        _deltas.setWidth(widthDelta);
-    }
-
-    // Update the proportions of the selection area
-    if (_isProportionFixed) {
-        float selectpintRectSideRelation = (float)_selectRect.width() / _selectRect.height();
-        float proportionSideRelation = (float)_proportion.width() / _proportion.height();
-        // Если область выделения не соответствует необходимым пропорциям обновим её
-        if (selectpintRectSideRelation != proportionSideRelation) {
-            bool widthShotrerThenHeight = _selectRect.width() < _selectRect.height();
-            // ... установим размер той стороны, что длиннее
-            if (widthShotrerThenHeight) {
-                _selectRect.setHeight(_selectRect.width() * _deltas.height());
-            } else {
-                _selectRect.setWidth(_selectRect.height() * _deltas.width());
-            }
-            // ... redraw widget
-            update();
-        }
+    _pixmapItem->setPixmap(pixmap);
+    _scene->setSceneRect(pixmap.rect());
+    _view->resetTransform();
+    if (fitToView && !pixmap.isNull()) {
+        _view->fitInView(_pixmapItem, Qt::KeepAspectRatio);
     }
 }
 
-void QImageSelector::setProportionFixed(const bool isFixed)
+void QImageSelector::close()
 {
-    if (_isProportionFixed != isFixed) {
-        _isProportionFixed = isFixed;
-        setProportion(_proportion);
+    _isLeftMousePressed = false;
+    if (_band) {
+        _band->hide();
+    }
+    setPixmap(QPixmap());
+}
+
+QGraphicsView* QImageSelector::view() const { return _view; }
+
+void QImageSelector::fitInView()
+{
+    if (!_pixmapItem->pixmap().isNull()) {
+        _view->fitInView(_pixmapItem, Qt::KeepAspectRatio);
     }
 }
 
-// ********
-// Protected section
-
-void QImageSelector::paintEvent(QPaintEvent* event)
-{
-    QWidget::paintEvent(event);
-    //
-    QPainter widgetPainter(this);
-    // Draw the image centered within the widget
-    {
-        // ... scale the image to fit the widget's dimensions
-        QPixmap scaledImage = _image.scaled(this->size(), Qt::KeepAspectRatio, Qt::FastTransformation);
-        // ... fill the background
-        widgetPainter.fillRect(this->rect(), _backgroundColor);
-        // ... draw the image centered within the widget
-        if (this->size().height() == scaledImage.height()) {
-            widgetPainter.drawPixmap((this->width() - scaledImage.width()) / 2, 0, scaledImage);
-        } else {
-            widgetPainter.drawPixmap(0, (this->height() - scaledImage.height()) / 2, scaledImage);
-        }
-    }
-    // Draw the selecting area
-    {
-        // ... if this is the first render after initialization, center the selecting area
-        if (_selectRect.isNull()) {
-            const int width = WIDGET_MINIMUM_SIZE.width() / 2;
-            const int height = WIDGET_MINIMUM_SIZE.height() / 2;
-            _selectRect.setSize(QSize(width, height));
-            float x = (this->width() -  _selectRect.width()) / 2;
-            float y = (this->height() - _selectRect.height()) / 2;
-            _selectRect.moveTo(x, y);
-        }
-
-        // ... draw the darkened area
-        QPainterPath p;
-        p.addRect(_selectRect);
-        p.addRect(this->rect());
-        widgetPainter.setBrush(QBrush(QColor(0, 0, 0, 120)));
-        widgetPainter.setPen(Qt::transparent);
-        widgetPainter.drawPath(p);
-        // Border and control points
-        widgetPainter.setPen(_selectRectBorderColor);
-        // ... draw the select area rectangle
-        {
-            widgetPainter.setBrush(QBrush(Qt::transparent));
-            widgetPainter.drawRect(_selectRect);
-        }
-        // ... draw the control points
-        {
-            widgetPainter.setBrush(QBrush(_selectRectBorderColor));
-            // Auxiliary X coordinates
-            int leftXCoord = _selectRect.left() - 2;
-            int centerXCoord = _selectRect.center().x() - 3;
-            int rightXCoord = _selectRect.right() - 2;
-            // Auxiliary Y coordinates
-            int topYCoord = _selectRect.top() - 2;
-            int middleYCoord = _selectRect.center().y() - 3;
-            int bottomYCoord = _selectRect.bottom() - 2;
-            //
-            const QSize pointSize(6, 6);
-            //
-            QVector<QRect> points;
-            points
-                // left side
-                << QRect(QPoint(leftXCoord, topYCoord), pointSize) << QRect(QPoint(leftXCoord, middleYCoord), pointSize)
-                << QRect(QPoint(leftXCoord, bottomYCoord), pointSize)
-                // center
-                << QRect(QPoint(centerXCoord, topYCoord), pointSize)
-                << QRect(QPoint(centerXCoord, middleYCoord), pointSize)
-                << QRect(QPoint(centerXCoord, bottomYCoord), pointSize)
-                // right side
-                << QRect(QPoint(rightXCoord, topYCoord), pointSize)
-                << QRect(QPoint(rightXCoord, middleYCoord), pointSize)
-                << QRect(QPoint(rightXCoord, bottomYCoord), pointSize);
-            //
-            widgetPainter.drawRects(points);
-        }
-        // ... draw dashed lines
-        {
-            QPen dashPen(_selectRectBorderColor);
-            dashPen.setStyle(Qt::DashLine);
-            widgetPainter.setPen(dashPen);
-            // ... vertical
-            widgetPainter.drawLine(QPoint(_selectRect.center().x(), _selectRect.top()),
-                                   QPoint(_selectRect.center().x(), _selectRect.bottom()));
-            // ... horizontal
-            widgetPainter.drawLine(QPoint(_selectRect.left(), _selectRect.center().y()),
-                                   QPoint(_selectRect.right(), _selectRect.center().y()));
-        }
-    }
-    //
-    widgetPainter.end();
-}
+//////////////////////////////////////
+// protected
+//////////////////////////////////////
 
 void QImageSelector::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
-        _isMousePressed = true;
+        // TODO: detect cursor in existing select areas
+        _isLeftMousePressed = true;
         _startMousePos = event->pos();
-        _lastStaticSelectRect = _selectRect;
+        _endMousePos = _startMousePos;
+
+        if (!_band) {
+            _band = new QRubberBand(QRubberBand::Rectangle, _view->viewport());
+        }
+        _band->setGeometry(QRect(_startMousePos, INIT_SELECT_RECT));
+        _band->show();
+
+        qDebug() << "start select " << _startMousePos;
     }
-    //
-    updateCursorIcon(event->pos());
+    // TODO
+    // updateCursorIcon(event->pos());
 }
 
 void QImageSelector::mouseMoveEvent(QMouseEvent* event)
 {
-    QPointF mousePos = event->pos();  // относительно себя (виджета)
+    QPoint mousePos = event->pos();
     //
-    if (!_isMousePressed) {
-        // Handling the default state—i.e., the select area's size remains unchanged,
-        // and it does not move within the widget
-        _cursorPosition = cursorPosition(_selectRect, mousePos);
-        updateCursorIcon(mousePos);
-    } else if (_cursorPosition != CursorPositionUndefined) {
-        // Handling actions performed on the select area
-        // ... determine the mouse cursor offset
-        QPointF mouseDelta;
-        mouseDelta.setX(mousePos.x() - _startMousePos.x());
-        mouseDelta.setY(mousePos.y() - _startMousePos.y());
-        //
-        if (_cursorPosition != CursorPositionMiddle) {
-            // ... resize the select area
-            QRectF newGeometry = calculateGeometry(_lastStaticSelectRect, _cursorPosition, mouseDelta);
-            // ... check if the user is attempting to "flip" the select area inside out
-            if (!newGeometry.isNull()) {
-                _selectRect = newGeometry;
-            }
-        } else {
-            // ... move the select area
-            _selectRect.moveTo(_lastStaticSelectRect.topLeft() + mouseDelta);
-        }
-        // Redraw the widget
-        update();
+
+    if (_band && _band->isVisible()) {
+        _band->setGeometry(QRect(_startMousePos, mousePos).normalized());
+    }
+
+    if (_isLeftMousePressed) {
+        _endMousePos = mousePos;
+        // updateCursorIcon(mousePos);
     }
 }
 
 void QImageSelector::mouseReleaseEvent(QMouseEvent* event)
 {
-    _isMousePressed = false;
-    updateCursorIcon(event->pos());
+    if (_band && event->button() == Qt::LeftButton) {
+        _isLeftMousePressed = false;
+        _endMousePos = event->pos();
+        const QRect viewRect = _band->geometry().normalized();
+        _band->hide();
+
+        qDebug() << "select " << _startMousePos << _endMousePos;
+        auto shift = viewScrollPoint();
+        qDebug() << "select scroll " << _startMousePos + shift << _endMousePos + shift;
+        auto width = _pixmapItem->pixmap().width();
+        auto height = _pixmapItem->pixmap().height();
+        qDebug() << "image " << width << height;
+        qDebug() << "scene " << _pixmapItem->sceneBoundingRect().size();
+        qDebug() << "view " << view()->size();
+        qDebug() << "view scale " << view()->size();
+        auto scale = (float) width / view()->size().width();
+        qDebug() << "scale " << scale;
+        qDebug() << "select real " << _startMousePos * scale << _endMousePos * scale;
+    }
+
+    // updateCursorIcon(event->pos());
 }
 
-// ********
-// Private section
+bool QImageSelector::eventFilter(QObject* watched, QEvent* event)
+{
+    // if (watched == _view->viewport() && event->type() == QEvent::Wheel) {
+    //     auto* wheel = static_cast<QWheelEvent*>(event);
+    //     const double factor = wheel->angleDelta().y() > 0 ? 1.15 : (1.0 / 1.15);
+    //     _view->scale(factor, factor);
+    //     return true;
+    // }
 
-namespace
-{
-// Checks whether a point is near a side coordinate
-static bool isPointNearSide(const int sideCoordinate, const int pointCoordinate)
-{
-    static const int indent = 10;
-    return (sideCoordinate - indent) < pointCoordinate && pointCoordinate < (sideCoordinate + indent);
-}
-}  // namespace
-
-CursorPosition QImageSelector::cursorPosition(const QRectF& selectRect, const QPointF& mousePosition)
-{
-    CursorPosition cursorPosition = CursorPositionUndefined;
-    //
-    if (selectRect.contains(mousePosition)) {
-        // Two-sided direction
-        if (isPointNearSide(selectRect.top(), mousePosition.y())
-            && isPointNearSide(selectRect.left(), mousePosition.x()))
-        {
-            cursorPosition = CursorPositionTopLeft;
-        } else if (isPointNearSide(selectRect.bottom(), mousePosition.y())
-                   && isPointNearSide(selectRect.left(), mousePosition.x()))
-        {
-            cursorPosition = CursorPositionBottomLeft;
-        } else if (isPointNearSide(selectRect.top(), mousePosition.y())
-                   && isPointNearSide(selectRect.right(), mousePosition.x()))
-        {
-            cursorPosition = CursorPositionTopRight;
-        } else if (isPointNearSide(selectRect.bottom(), mousePosition.y())
-                   && isPointNearSide(selectRect.right(), mousePosition.x()))
-        {
-            cursorPosition = CursorPositionBottomRight;
-            // One way direction
-        } else if (isPointNearSide(selectRect.left(), mousePosition.x())) {
-            cursorPosition = CursorPositionLeft;
-        } else if (isPointNearSide(selectRect.right(), mousePosition.x())) {
-            cursorPosition = CursorPositionRight;
-        } else if (isPointNearSide(selectRect.top(), mousePosition.y())) {
-            cursorPosition = CursorPositionTop;
-        } else if (isPointNearSide(selectRect.bottom(), mousePosition.y())) {
-            cursorPosition = CursorPositionBottom;
-            // No direction
-        } else {
-            cursorPosition = CursorPositionMiddle;
+    if (watched == _view->viewport()) {
+        switch (event->type()) {
+            case QEvent::MouseButtonPress: {
+                QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(event);
+                mousePressEvent(mouseEvent);
+                return true;
+            }
+            case QEvent::MouseMove: {
+                QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(event);
+                mouseMoveEvent(mouseEvent);
+                return true;
+            }
+            case QEvent::MouseButtonRelease: {
+                QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(event);
+                mouseReleaseEvent(mouseEvent);
+                return true;
+            }
         }
     }
-    //
-    return cursorPosition;
+
+    return QWidget::eventFilter(watched, event);
 }
 
-void QImageSelector::updateCursorIcon(const QPointF& mousePosition)
-{
-    QCursor cursorIcon;
-    //
-    switch (cursorPosition(_selectRect, mousePosition)) {
-        case CursorPositionTopRight:
-        case CursorPositionBottomLeft:
-            cursorIcon = QCursor(Qt::SizeBDiagCursor);
-            break;
-        case CursorPositionTopLeft:
-        case CursorPositionBottomRight:
-            cursorIcon = QCursor(Qt::SizeFDiagCursor);
-            break;
-        case CursorPositionTop:
-        case CursorPositionBottom:
-            cursorIcon = QCursor(Qt::SizeVerCursor);
-            break;
-        case CursorPositionLeft:
-        case CursorPositionRight:
-            cursorIcon = QCursor(Qt::SizeHorCursor);
-            break;
-        case CursorPositionMiddle:
-            cursorIcon = _isMousePressed ? QCursor(Qt::ClosedHandCursor) : QCursor(Qt::OpenHandCursor);
-            break;
-        case CursorPositionUndefined:
-        default:
-            cursorIcon = QCursor(Qt::ArrowCursor);
-            break;
-    }
-    //
-    this->setCursor(cursorIcon);
-}
+//////////////////////////////////////
+// private
+//////////////////////////////////////
 
-const QRectF QImageSelector::calculateGeometry(const QRectF& sourceGeometry, const CursorPosition cursorPosition,
-                                               const QPointF& mouseDelta)
+QPoint QImageSelector::viewScrollPoint()
 {
-    QRectF resultGeometry;
-    //
-    if (_isProportionFixed) {
-        resultGeometry =
-            calculateGeometryWithFixedProportions(sourceGeometry, cursorPosition, mouseDelta, _deltas);
-    } else {
-        resultGeometry = calculateGeometryWithCustomProportions(sourceGeometry, cursorPosition, mouseDelta);
-    }
-    // If the user attempts to flip the select area inside out,
-    // return a null rectangle
-    if ((resultGeometry.left() >= resultGeometry.right()) || (resultGeometry.top() >= resultGeometry.bottom())) {
-        resultGeometry = QRect();
-    }
-    //
-    return resultGeometry;
-}
+    int x = _view->horizontalScrollBar()->value();
+    int y = _view->verticalScrollBar()->value();
 
-const QRectF QImageSelector::calculateGeometryWithCustomProportions(const QRectF& sourceGeometry,
-                                                                    const CursorPosition cursorPosition,
-                                                                    const QPointF& mouseDelta)
-{
-    QRectF resultGeometry = sourceGeometry;
-    //
-    switch (cursorPosition) {
-        case CursorPositionTopLeft:
-            resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-            break;
-        case CursorPositionTopRight:
-            resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-            resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            break;
-        case CursorPositionBottomLeft:
-            resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-            resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            break;
-        case CursorPositionBottomRight:
-            resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-            resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            break;
-        case CursorPositionTop:
-            resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-            break;
-        case CursorPositionBottom:
-            resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-            break;
-        case CursorPositionLeft:
-            resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            break;
-        case CursorPositionRight:
-            resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            break;
-        default:
-            break;
-    }
-    //
-    return resultGeometry;
-}
-
-const QRectF QImageSelector::calculateGeometryWithFixedProportions(const QRectF& sourceGeometry,
-                                                                   const CursorPosition cursorPosition,
-                                                                   const QPointF& mouseDelta, const QSizeF& deltas)
-{
-    QRectF resultGeometry = sourceGeometry;
-    //
-    switch (cursorPosition) {
-        case CursorPositionLeft:
-            resultGeometry.setTop(sourceGeometry.top() + mouseDelta.x() * deltas.height());
-            resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            break;
-        case CursorPositionRight:
-            resultGeometry.setTop(sourceGeometry.top() - mouseDelta.x() * deltas.height());
-            resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            break;
-        case CursorPositionTop:
-            resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-            resultGeometry.setRight(sourceGeometry.right() - mouseDelta.y() * deltas.width());
-            break;
-        case CursorPositionBottom:
-            resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-            resultGeometry.setRight(sourceGeometry.right() + mouseDelta.y() * deltas.width());
-            break;
-        case CursorPositionTopLeft:
-            if ((mouseDelta.x() * deltas.height()) < (mouseDelta.y())) {
-                resultGeometry.setTop(sourceGeometry.top() + mouseDelta.x() * deltas.height());
-                resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            } else {
-                resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-                resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.y() * deltas.width());
-            }
-            break;
-        case CursorPositionTopRight:
-            if ((mouseDelta.x() * deltas.height() * -1) < (mouseDelta.y())) {
-                resultGeometry.setTop(sourceGeometry.top() - mouseDelta.x() * deltas.height());
-                resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            } else {
-                resultGeometry.setTop(sourceGeometry.top() + mouseDelta.y());
-                resultGeometry.setRight(sourceGeometry.right() - mouseDelta.y() * deltas.width());
-            }
-            break;
-        case CursorPositionBottomLeft:
-            if ((mouseDelta.x() * deltas.height()) < (mouseDelta.y() * -1)) {
-                resultGeometry.setBottom(sourceGeometry.bottom() - mouseDelta.x() * deltas.height());
-                resultGeometry.setLeft(sourceGeometry.left() + mouseDelta.x());
-            } else {
-                resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-                resultGeometry.setLeft(sourceGeometry.left() - mouseDelta.y() * deltas.width());
-            }
-            break;
-        case CursorPositionBottomRight:
-            if ((mouseDelta.x() * deltas.height()) > (mouseDelta.y())) {
-                resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.x() * deltas.height());
-                resultGeometry.setRight(sourceGeometry.right() + mouseDelta.x());
-            } else {
-                resultGeometry.setBottom(sourceGeometry.bottom() + mouseDelta.y());
-                resultGeometry.setRight(sourceGeometry.right() + mouseDelta.y() * deltas.width());
-            }
-            break;
-        default:
-            break;
-    }
-    //
-    return resultGeometry;
+    return QPoint(x, y);
 }

@@ -18,4 +18,9 @@ void QImageRender::set(QPixmap pixmap)
     // _view->show();
 }
 
+void QImageRender::close()
+{
+    _label->setPixmap(QPixmap());
+}
+
 QWidget* QImageRender::widget() { return _label; }

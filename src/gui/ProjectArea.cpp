@@ -30,6 +30,8 @@ void ProjectArea::reset()
 {
     _pages.clear();
     _pagesModel->clear();
+    _imgRender->close();
+    _ocrRender->close();
 }
 
 bool ProjectArea::append(const QString& fileName)

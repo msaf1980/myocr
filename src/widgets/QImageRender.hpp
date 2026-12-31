@@ -11,6 +11,7 @@ class QImageRender : public QObject
     QImageRender(QWidget* parent = 0);
 
     void set(QPixmap pixmap);
+    void close();
     QWidget* widget();
 
   protected:
