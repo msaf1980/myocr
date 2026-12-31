@@ -38,9 +38,9 @@ class QImageSelector : public QWidget
     // Whether the left mouse button is pressed
     bool _isLeftMousePressed;
     // Initial cursor position when start the selection area
-    QPoint _startMousePos;
+    QPointF _startMousePos;
     // End cursor position when start the selection area
-    QPoint _endMousePos;
+    QPointF _endMousePos;
 
     QGraphicsScene* _scene;
     QGraphicsView* _view;

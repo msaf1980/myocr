@@ -70,13 +70,13 @@ void QImageSelector::mousePressEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton) {
         // TODO: detect cursor in existing select areas
         _isLeftMousePressed = true;
-        _startMousePos = event->pos();
+        _startMousePos = event->position();
         _endMousePos = _startMousePos;
 
         if (!_band) {
             _band = new QRubberBand(QRubberBand::Rectangle, _view->viewport());
         }
-        _band->setGeometry(QRect(_startMousePos, INIT_SELECT_RECT));
+        _band->setGeometry(QRect(_startMousePos.toPoint(), INIT_SELECT_RECT));
         _band->show();
 
         qDebug() << "start select " << _startMousePos;
@@ -87,11 +87,11 @@ void QImageSelector::mousePressEvent(QMouseEvent* event)
 
 void QImageSelector::mouseMoveEvent(QMouseEvent* event)
 {
-    QPoint mousePos = event->pos();
+    QPointF mousePos = event->position();
     //
 
     if (_band && _band->isVisible()) {
-        _band->setGeometry(QRect(_startMousePos, mousePos).normalized());
+        _band->setGeometry(QRect(_startMousePos.toPoint(), mousePos.toPoint()).normalized());
     }
 
     if (_isLeftMousePressed) {
