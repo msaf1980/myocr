@@ -112,14 +112,23 @@ void QImageSelector::mouseReleaseEvent(QMouseEvent* event)
         auto shift = viewScrollPoint();
         qDebug() << "select scroll " << _startMousePos + shift << _endMousePos + shift;
         auto width = _pixmapItem->pixmap().width();
-        auto height = _pixmapItem->pixmap().height();
-        qDebug() << "image " << width << height;
-        qDebug() << "scene " << _pixmapItem->sceneBoundingRect().size();
-        qDebug() << "view " << view()->size();
-        qDebug() << "view scale " << view()->size();
-        auto scale = (float) width / view()->size().width();
+        
+        // auto height = _pixmapItem->pixmap().height();
+        // qDebug() << "image " << width << height;
+        // qDebug() << "scene bound " << _pixmapItem->sceneBoundingRect().size();
+        // qDebug() << "view scnene " << view()->sceneRect().size();
+        // qDebug() << "viewport " << view()->viewport()->size();
+
+        int scrolledWidth = _view->horizontalScrollBar()->maximum() - _view->horizontalScrollBar()->minimum()
+                         + _view->viewport()->width();
+        // int scrolledHeight =
+        //     _view->verticalScrollBar()->maximum() - _view->verticalScrollBar()->minimum() + _view->viewport()->height();
+
+        // qDebug() << "view total " << scrolledWidth <<  scrolledHeight;
+
+        auto scale = (float) width / scrolledWidth;
         qDebug() << "scale " << scale;
-        qDebug() << "select real " << _startMousePos * scale << _endMousePos * scale;
+        // qDebug() << "select real " << _startMousePos * scale << _endMousePos * scale;
     }
 
     // updateCursorIcon(event->pos());

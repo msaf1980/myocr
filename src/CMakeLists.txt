@@ -14,6 +14,7 @@ set(
     widgets/QTableSelector.cpp
     gui/MainWindow.cpp
     gui/ProjectArea.cpp
+    utils/points.cpp
 )
 
 add_executable(myocr_exe ${myocr_SRC})
