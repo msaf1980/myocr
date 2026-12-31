@@ -121,7 +121,7 @@ void MainWindow::onPagesItemPressed(const QModelIndex& index)
     if (!index.isValid())
         return;
 
-    qDebug() << "Row clicked:" << index.row();
+    // qDebug() << "Row clicked:" << index.row();
 
     project->pageSelect(index.row());
 }

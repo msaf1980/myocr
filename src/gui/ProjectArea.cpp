@@ -14,7 +14,7 @@ ProjectArea::ProjectArea(QWidget* parent)
     _pagesModel = new QStandardItemModel();
     _pagesModel->setColumnCount(2);
 
-    // _pagesView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    _pagesView->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     _pagesView->setModel(_pagesModel);
 
     _imgRender = new QImageSelector(parent);
